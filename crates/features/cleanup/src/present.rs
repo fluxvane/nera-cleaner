@@ -82,7 +82,7 @@ pub fn junk_tile(results: Option<&ScanResults>, phase: Phase) -> Tile {
     }
 }
 
-/// "3 categories · 1.2 GB safe to remove · 4 GB needs review".
+/// "3 categories · 1.2 GB safe to remove · 4 GB needs review · shared space not counted".
 pub fn junk_caption(r: &ScanResults) -> String {
     let review = r.total().saturating_sub(r.safe_total());
     let mut s = format!(
@@ -670,7 +670,7 @@ mod windows_tests {
         assert_eq!(
             junk_tile(Some(&r), Phase::Idle).caption,
             format!(
-                "2 categories · {} safe to remove · {} needs review",
+                "2 categories · {} safe to remove · {} needs review · shared space not counted",
                 bytes(3_000_000_000),
                 bytes(12_000_000_000)
             )
