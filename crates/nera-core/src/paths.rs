@@ -28,7 +28,6 @@ pub fn home() -> PathBuf {
     crate::sys::home()
 }
 
-/// `~/<rel>`
 /// Lower-cased bundle ids of apps installed in the standard app folders
 /// (macOS: /Applications, /System/Applications, ~/Applications), read from
 /// each bundle's Info.plist. Empty on other platforms. Shared so feature
@@ -72,6 +71,7 @@ pub fn installed_bundle_ids() -> std::collections::HashSet<String> {
     std::collections::HashSet::new()
 }
 
+/// `~/<rel>`
 pub fn home_join(rel: impl AsRef<Path>) -> PathBuf {
     home().join(rel)
 }
