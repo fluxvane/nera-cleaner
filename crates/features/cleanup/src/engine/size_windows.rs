@@ -138,6 +138,14 @@ impl<'a> Sizer<'a> {
         }
     }
 
+    /// Count everything under `item` by allocated size, whatever unlink
+    /// rules say (policy-blocked targets, e.g. a VM disk).
+    pub fn add_occupied_item(&mut self, item: &Path) {
+        if let Ok(meta) = std::fs::symlink_metadata(item) {
+            self.add_occupied(item, &meta);
+        }
+    }
+
     /// Everything under an item that cannot be removed.
     fn add_occupied(&mut self, item: &Path, meta: &std::fs::Metadata) {
         if !meta.is_dir() {
