@@ -3907,6 +3907,7 @@ dependencies = [
  "anyhow",
  "libc",
  "log",
+ "plist",
  "serde",
  "serde_json",
  "trash",

@@ -2130,8 +2130,11 @@ mod tests {
         assert_eq!(age_label(at(2024, 11, 10, 12, 0), now), "2 years ago");
         assert!(is_inactive(Some(at(2026, 8, 12, 12, 0)), now)); // 90 days
         assert!(!is_inactive(Some(at(2026, 8, 13, 12, 0)), now)); // 89 days
-        assert!(is_inactive(Some(ago(120)), now));
-        assert!(!is_inactive(Some(ago(10)), now));
+                                                                  // `ago` is bound to the first (wall-clock) `now` above; these two
+                                                                  // must be relative to the fixed `now` or they rot with the date.
+        let ago_fixed = |days: u64| now - Duration::from_secs(days * 86_400 + 60);
+        assert!(is_inactive(Some(ago_fixed(120)), now));
+        assert!(!is_inactive(Some(ago_fixed(10)), now));
         assert!(!is_inactive(None, now));
         #[cfg(target_os = "macos")]
         {

@@ -357,6 +357,12 @@ mod tests {
         // counts the Google remainder (Other) next to it.
         assert!((150_000..200_000).contains(&user), "{user}");
         assert!((200_000..250_000).contains(&chrome), "{chrome}");
+        // No double count: together they are the 350k written, block-rounded.
+        assert!(
+            (340_000..370_000).contains(&(user + chrome)),
+            "{}",
+            user + chrome
+        );
         assert!(!out.cancelled);
 
         let with_hidden = Options {

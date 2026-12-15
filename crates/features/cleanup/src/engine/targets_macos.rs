@@ -318,6 +318,15 @@ pub fn all_categories() -> Vec<Category> {
     if let Some(installers) = out.iter_mut().find(|c| c.id == "old-installers") {
         installers.mode = Mode::OldInstallers;
     }
+    if let Some(c) = dot_cache_category(&h(".cache")) {
+        out.push(c);
+    }
+    if let Some(c) = orphan_container_caches_category(
+        &h("Library/Containers"),
+        &nera_core::paths::installed_bundle_ids(),
+    ) {
+        out.push(c);
+    }
     out.extend(other_user_categories(Path::new("/Users"), &home()));
     if let Some(c) = app_support_cache_category(&h("Library/Application Support")) {
         out.push(c);
@@ -424,17 +433,40 @@ const APP_SUPPORT_COVERED: [&str; 19] = [
     "Nera Cleaner",
 ];
 
-/// Electron/Chromium cache folder names inside an app support folder.
-const APP_SUPPORT_CACHE_NAMES: [&str; 8] = [
-    "Cache",
-    "CachedData",
-    "Code Cache",
-    "GPUCache",
-    "CachedExtensionVSIXs",
-    "CachedProfilesData",
-    "logs",
-    "Crashpad",
-];
+/// True for a folder name that is regenerable cache inside an app support
+/// folder. Pattern-based (`Cache.noindex`, `CachedExtensionVSIXs`, Chromium
+/// cache dirs) and never matches website/user-data stores.
+fn is_cache_dir_name(name: &str) -> bool {
+    let n = name.to_ascii_lowercase();
+    const DATA: &[&str] = &[
+        "indexeddb",
+        "local storage",
+        "session storage",
+        "leveldb",
+        "databases",
+        "blob_storage",
+        "storage",
+        "service worker",
+        "network",
+        "cookies",
+    ];
+    if DATA.contains(&n.as_str()) {
+        return false;
+    }
+    n == "logs"
+        || n == "crashpad"
+        || n.starts_with("cache")
+        || n.starts_with("cached")
+        || n == "code cache"
+        || n == "gpu cache"
+        || n == "gpucache"
+        || n == "shadercache"
+        || n == "grshadercache"
+        || (n.ends_with(".noindex") && (n.starts_with("cache") || n.starts_with("index")))
+        || nera_core::paths::CHROMIUM_CACHE_DIRS
+            .iter()
+            .any(|c| c.eq_ignore_ascii_case(name))
+}
 
 /// Cache folders of apps without a dedicated category, found inside
 /// `support_dir` (`~/Library/Application Support`).
@@ -460,6 +492,158 @@ pub fn app_support_cache_category(support_dir: &Path) -> Option<Category> {
             "Cache and log folders inside app support folders. Apps recreate them",
         )
     })
+}
+
+/// Collect cache folders under one app support folder: direct children,
+/// plus profile folders one level down (`Default`, `Profile N`,
+/// `User Data`, each folder under `Profiles/`).
+/// Cache paths of every non-Default Chromium profile under an app support
+/// folder (the Default profile paths are listed statically per browser).
+fn chromium_extra_profile_caches(support_rel: &str) -> Vec<PathBuf> {
+    let support = h(support_rel);
+    let mut out = Vec::new();
+    for profile in child_dirs(&support) {
+        let name = profile
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if name == "Default" || !is_profile_dir_name(&name) {
+            continue;
+        }
+        for sub in nera_core::paths::CHROMIUM_CACHE_DIRS {
+            out.push(profile.join(sub));
+        }
+    }
+    out
+}
+
+/// Allowlisted tool caches under `~/.cache`. Only known cache tool names;
+/// data-ish children (datasets, model blobs) belong to their own
+/// categories. Review-only: never auto-selected.
+fn dot_cache_category(cache_dir: &Path) -> Option<Category> {
+    const ALLOW: &[&str] = &[
+        "uv",
+        "ruff",
+        "mypy",
+        "deno",
+        "node",
+        "pre-commit",
+        "ccache",
+        "sccache",
+        "bazel",
+    ];
+    let paths: Vec<PathBuf> = ALLOW
+        .iter()
+        .map(|n| cache_dir.join(n))
+        .filter(|p| p.is_dir())
+        .collect();
+    (!paths.is_empty()).then(|| {
+        Category::new(
+            "dot-cache",
+            "Tool caches (~/.cache)",
+            "package",
+            Group::Developer,
+            paths,
+            "uv, ruff/mypy, deno, node and compiler caches. Tools recreate them",
+        )
+        .review()
+    })
+}
+
+/// Sandbox caches of apps that are no longer installed: containers under
+/// `containers_dir` whose bundle id matches no installed app. Apple system
+/// containers are never offered.
+pub fn orphan_container_caches_category(
+    containers_dir: &Path,
+    installed: &std::collections::HashSet<String>,
+) -> Option<Category> {
+    let mut paths = Vec::new();
+    for c in child_dirs(containers_dir) {
+        let name = c
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let lower = name.to_ascii_lowercase();
+        if lower.starts_with("com.apple.") || installed.contains(&lower) {
+            continue;
+        }
+        let caches = c.join("Data/Library/Caches");
+        if caches.is_dir() {
+            paths.push(caches);
+        }
+    }
+    (!paths.is_empty()).then(|| {
+        Category::new(
+            "orphan-container-caches",
+            "Removed apps' container caches",
+            "container",
+            Group::Apps,
+            paths,
+            "Sandbox caches of apps that are no longer installed",
+        )
+        .review()
+    })
+}
+
+/// Installed Rust toolchains except the rustup default and the toolchain
+/// pinned by the current working directory's rust-toolchain[.toml].
+fn rustup_toolchain_paths() -> Vec<PathBuf> {
+    let root = h(".rustup/toolchains");
+    let mut skip: Vec<String> = Vec::new();
+    if let Ok(settings) = std::fs::read_to_string(h(".rustup/settings.toml")) {
+        for line in settings.lines() {
+            if let Some(v) = line.trim().strip_prefix("default_toolchain") {
+                if let Some(v) = v.split('=').nth(1) {
+                    skip.push(v.trim().trim_matches('"').to_string());
+                }
+            }
+        }
+    }
+    if let Ok(cwd) = std::env::current_dir() {
+        for f in ["rust-toolchain.toml", "rust-toolchain"] {
+            if let Ok(text) = std::fs::read_to_string(cwd.join(f)) {
+                for line in text.lines() {
+                    let t = line.trim();
+                    if let Some(v) = t.strip_prefix("channel") {
+                        if let Some(v) = v.split('=').nth(1) {
+                            skip.push(v.trim().trim_matches('"').to_string());
+                        }
+                    } else if !t.is_empty() && !t.starts_with('[') && !t.starts_with('#') {
+                        skip.push(t.trim_matches('"').to_string());
+                    }
+                }
+            }
+        }
+    }
+    child_dirs(&root)
+        .into_iter()
+        .filter(|p| {
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            !skip
+                .iter()
+                .any(|s| name == *s || name.starts_with(&format!("{s}-")))
+        })
+        .collect()
+}
+
+fn is_profile_dir_name(name: &str) -> bool {
+    name == "Default" || name == "User Data" || name == "Profiles" || name.starts_with("Profile ")
+}
+fn collect_app_caches(dir: &Path, depth: usize, out: &mut Vec<PathBuf>) {
+    for sub in child_dirs(dir) {
+        let name = sub
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        if is_cache_dir_name(&name) {
+            out.push(sub);
+        } else if depth < 2 && is_profile_dir_name(&name) {
+            collect_app_caches(&sub, depth + 1, out);
+        }
+    }
 }
 
 #[cfg(test)]

@@ -29,6 +29,49 @@ pub fn home() -> PathBuf {
 }
 
 /// `~/<rel>`
+/// Lower-cased bundle ids of apps installed in the standard app folders
+/// (macOS: /Applications, /System/Applications, ~/Applications), read from
+/// each bundle's Info.plist. Empty on other platforms. Shared so feature
+/// crates never fork app discovery.
+#[cfg(target_os = "macos")]
+pub fn installed_bundle_ids() -> std::collections::HashSet<String> {
+    let mut out = std::collections::HashSet::new();
+    for root in [
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+        home_join("Applications"),
+    ] {
+        let Ok(entries) = std::fs::read_dir(&root) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let app = entry.path();
+            if !app
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("app"))
+            {
+                continue;
+            }
+            let id = plist::Value::from_file(app.join("Contents/Info.plist"))
+                .ok()
+                .and_then(|v| {
+                    v.as_dictionary()
+                        .and_then(|d| d.get("CFBundleIdentifier"))
+                        .and_then(|x| x.as_string().map(str::to_owned))
+                });
+            if let Some(id) = id {
+                out.insert(id.to_ascii_lowercase());
+            }
+        }
+    }
+    out
+}
+
+#[cfg(not(target_os = "macos"))]
+pub fn installed_bundle_ids() -> std::collections::HashSet<String> {
+    std::collections::HashSet::new()
+}
+
 pub fn home_join(rel: impl AsRef<Path>) -> PathBuf {
     home().join(rel)
 }

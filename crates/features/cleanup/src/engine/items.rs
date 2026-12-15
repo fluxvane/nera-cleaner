@@ -49,7 +49,11 @@ pub fn removal_items(
         return Vec::new();
     }
     let removal = removal_for(category, opts.to_trash);
-    if !meta.is_dir() {
+    // A symlinked target folder (e.g. a relocated Caches) is still a folder:
+    // its children are the removable items, through the link.
+    let target_is_dir = meta.is_dir()
+        || (meta.file_type().is_symlink() && std::fs::metadata(target).is_ok_and(|m| m.is_dir()));
+    if !target_is_dir {
         // Single-file target (e.g. state.vscdb.backup).
         let removal = if category.mode == Mode::Contents {
             removal
@@ -79,15 +83,8 @@ pub fn removal_items(
         // subpath stays skipped, its removable remainder is still counted.
         Mode::TrashTargets | Mode::Contents => {
             let emptying_trash = is_trash_dir(target);
-            let mut out: Vec<(PathBuf, Removal)> = std::fs::read_dir(target)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| emptying_trash || opts.include_hidden || !is_hidden(e))
-                .map(|e| e.path())
-                .filter(|p| allowed(p) && safety::is_deletable(p))
-                .map(|p| (p, removal))
-                .collect();
+            let mut out: Vec<(PathBuf, Removal)> = Vec::new();
+            collect_contents(target, skip, opts, emptying_trash, removal, &mut out);
             out.sort_by(|a, b| a.0.cmp(&b.0));
             out.dedup_by(|a, b| a.0 == b.0);
             out

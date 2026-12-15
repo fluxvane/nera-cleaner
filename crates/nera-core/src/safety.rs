@@ -116,9 +116,28 @@ fn holds_vm_disk(p: &Path, home: &Path) -> bool {
         home.join(".docker"),
         home.join(".orbstack"),
     ];
-    vm_homes
-        .iter()
-        .any(|v| v.starts_with(p) || (p.starts_with(v) && p.to_string_lossy().ends_with(".raw")))
+    vm_homes.iter().any(|v| {
+        // An ancestor of the VM home (Library, Containers, …) holds the disk.
+        if p != v && v.starts_with(p) {
+            return true;
+        }
+        if p == v {
+            return true; // never trash the whole VM home in one piece
+        }
+        let Ok(rest) = p.strip_prefix(v) else {
+            return false;
+        };
+        let name = p
+            .file_name()
+            .map(|n| n.to_string_lossy().to_ascii_lowercase())
+            .unwrap_or_default();
+        name.ends_with(".raw")
+            || name.ends_with(".img")
+            || name.ends_with(".qcow2")
+            || rest
+                .components()
+                .any(|c| c.as_os_str().to_string_lossy().eq_ignore_ascii_case("vms"))
+    })
 }
 
 /// State of cloud-drive clients. Google Drive keeps files that are not
@@ -294,19 +313,45 @@ fn is_own_state(p: &Path, _home: &Path) -> bool {
 
 // MARK: - Live application state
 
-/// Caches of software that is (or may be) running and breaks when they vanish.
-pub fn is_live_app_state(path: &Path) -> bool {
-    let p = standardize(path);
-    if is_own_state(&p, &standardize(home())) {
-        return true;
-    }
-    for family in ide_families() {
-        if same(&p, &family.caches_root) || same(&p, &family.logs_root) {
-            return true; // never remove every IDE (and Toolbox) at once
+/// True while a container VM manager (Docker Desktop, OrbStack, Colima,
+/// Lima) is running. Result cached for a few seconds: [`is_live_app_state`]
+/// runs per removal item and a process scan per item would be wasteful.
+pub fn vm_manager_running() -> bool {
+    use std::path::PathBuf;
+    use std::sync::{Mutex, OnceLock};
+    use std::time::{Duration, Instant};
+    static CACHE: OnceLock<Mutex<(bool, Instant)>> = OnceLock::new();
+    let cache =
+        CACHE.get_or_init(|| Mutex::new((false, Instant::now() - Duration::from_secs(3600))));
+    if let Ok(guard) = cache.lock() {
+        if guard.1.elapsed() < Duration::from_secs(5) {
+            return guard.0;
         }
     }
-    let Some(found) = ide_system_dir_containing(&p) else {
-        return false;
+    let running = {
+        let h = home();
+        let prefixes = [
+            PathBuf::from("/Applications/Docker.app"),
+            PathBuf::from("/Applications/OrbStack.app"),
+            h.join("Library/Containers/com.docker.docker"),
+            h.join(".orbstack"),
+            h.join(".colima"),
+            h.join(".lima"),
+            h.join(".docker"),
+        ];
+        prefixes
+            .iter()
+            .any(|p| crate::fs_util::any_process_under(p))
+            || crate::fs_util::all_pids().iter().any(|pid| {
+                crate::fs_util::executable_path(*pid).is_some_and(|exe| {
+                    exe.file_name().is_some_and(|n| {
+                        matches!(
+                            n.to_string_lossy().as_ref(),
+                            "colima" | "limactl" | "orbctl"
+                        )
+                    })
+                })
+            })
     };
     if let Ok(mut guard) = cache.lock() {
         *guard = (running, Instant::now());
