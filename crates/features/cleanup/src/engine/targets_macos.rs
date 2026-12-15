@@ -53,23 +53,35 @@ pub fn all_categories() -> Vec<Category> {
                 "Library/Application Support/Google/Chrome/Default/Code Cache",
                 "Library/Application Support/Google/Chrome/Default/GPUCache",
                 "Library/Application Support/Google/Chrome/Default/Service Worker/CacheStorage",
-            ]),
+            ])
+            .into_iter()
+            .chain(chromium_extra_profile_caches("Google/Chrome"))
+            .collect(),
             "Google Chrome cache"),
         Category::new("browser-firefox", "Firefox cache", "flame", Browsers, hs(&["Library/Caches/Firefox"]),
             "Mozilla Firefox cache"),
         Category::new("browser-edge", "Edge cache", "globe", Browsers,
-            hs(&["Library/Caches/Microsoft Edge", "Library/Application Support/Microsoft Edge/Default/Cache"]),
+            hs(&["Library/Caches/Microsoft Edge", "Library/Application Support/Microsoft Edge/Default/Cache"])
+                .into_iter()
+                .chain(chromium_extra_profile_caches("Microsoft Edge"))
+                .collect(),
             "Microsoft Edge cache"),
         Category::new("browser-arc", "Arc cache", "globe", Browsers,
             hs(&["Library/Caches/company.thebrowser.Browser", "Library/Application Support/Arc/User Data/Default/Cache"]),
             "Arc browser cache"),
         Category::new("browser-brave", "Brave cache", "shield", Browsers,
-            hs(&["Library/Caches/BraveSoftware", "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cache"]),
+            hs(&["Library/Caches/BraveSoftware", "Library/Application Support/BraveSoftware/Brave-Browser/Default/Cache"])
+                .into_iter()
+                .chain(chromium_extra_profile_caches("BraveSoftware/Brave-Browser"))
+                .collect(),
             "Brave browser cache"),
         Category::new("browser-opera", "Opera cache", "globe", Browsers, hs(&["Library/Caches/com.operasoftware.Opera"]),
             "Opera browser cache"),
         Category::new("browser-vivaldi", "Vivaldi cache", "globe", Browsers,
-            hs(&["Library/Caches/Vivaldi", "Library/Application Support/Vivaldi/Default/Cache"]),
+            hs(&["Library/Caches/Vivaldi", "Library/Application Support/Vivaldi/Default/Cache"])
+                .into_iter()
+                .chain(chromium_extra_profile_caches("Vivaldi"))
+                .collect(),
             "Vivaldi browser cache"),
         // Developer tools
         Category::new("xcode-derived", "Xcode DerivedData", "hammer", Developer,
@@ -106,7 +118,8 @@ pub fn all_categories() -> Vec<Category> {
             "Swift tools installed with Mint").review(),
         Category::new("carthage-cache", "Carthage cache", "package", Developer,
             hs(&["Library/Caches/org.carthage.CarthageKit"]), "Carthage dependency cache"),
-        Category::new("npm-cache", "npm cache", "package", Developer, hs(&[".npm/_cacache"]), "Node.js package cache"),
+        Category::new("npm-cache", "npm cache", "package", Developer,
+            hs(&[".npm/_cacache", ".npm/_npx"]), "Node.js package cache and npx installs"),
         Category::new("yarn-cache", "Yarn cache", "package", Developer, hs(&[".yarn/cache"]), "Yarn package cache"),
         Category::new("pip-cache", "pip cache", "package", Developer, hs(&["Library/Caches/pip", ".cache/pip"]),
             "Python package cache"),
@@ -114,18 +127,37 @@ pub fn all_categories() -> Vec<Category> {
             "Homebrew download cache"),
         Category::new("cocoapods-cache", "CocoaPods cache", "package", Developer,
             hs(&[".cocoapods/repos", "Library/Caches/CocoaPods"]), "CocoaPods spec repos and download cache"),
-        Category::new("gradle-cache", "Gradle cache", "boxes", Developer, hs(&[".gradle/caches"]),
-            "Android and Java build cache"),
+        Category::new("gradle-cache", "Gradle cache", "boxes", Developer,
+            hs(&[".gradle/caches", ".gradle/wrapper"]),
+            "Android and Java build cache and downloaded Gradle distributions"),
+        Category::new("pub-cache", "Dart/Flutter pub cache", "package", Developer, hs(&[".pub-cache"]),
+            "Downloaded Dart and Flutter packages. Projects re-download as needed")
+            .review(),
+        Category::new("rustup-toolchains", "Rust toolchains", "package", Developer, rustup_toolchain_paths(),
+            "Installed Rust toolchains other than the default and the one this workspace pins. Removing a pinned toolchain breaks its build until reinstalled")
+            .review(),
+        Category::new("browser-automation-cache", "Browser automation cache", "globe", Developer,
+            hs(&[
+                "Library/Caches/ms-playwright",
+                ".cache/ms-playwright",
+                ".cache/puppeteer",
+                "Library/Caches/puppeteer",
+                "Library/Caches/Cypress",
+                ".cache/Cypress",
+            ]),
+            "Downloaded Chromium/Firefox/WebKit builds for Playwright, Puppeteer and Cypress"),
         Category::new("maven-cache", "Maven repository", "boxes", Developer, hs(&[".m2/repository"]),
             "Downloaded Maven artifacts, including projects you installed locally with mvn install").review(),
         Category::new("bun-cache", "Bun cache", "package", Developer, hs(&[".bun/install/cache"]), "Bun package cache"),
         Category::new("pnpm-cache", "pnpm cache and store", "package", Developer,
             hs(&["Library/Caches/pnpm", "Library/pnpm/store"]),
             "pnpm cache and content-addressable store").review(),
-        Category::new("cargo-cache", "Cargo cache", "package", Developer, hs(&[".cargo/registry/cache"]),
-            "Rust crate download cache"),
+        Category::new("cargo-cache", "Cargo cache", "package", Developer,
+            hs(&[".cargo/registry/cache", ".cargo/registry/src", ".cargo/git"]),
+            "Rust crate download cache, extracted sources and git checkouts. Projects re-download as needed")
+            .review(),
         Category::new("go-cache", "Go build and module cache", "package", Developer,
-            hs(&["Library/Caches/go-build", "go/pkg/mod/cache"]), "Go build cache and module downloads"),
+            hs(&["Library/Caches/go-build", "go/pkg/mod"]), "Go build cache and module downloads"),
         Category::new("bundler-cache", "Bundler cache", "gem", Developer, hs(&[".bundle/cache"]), "Ruby gem cache"),
         Category::new("composer-cache", "Composer cache", "package", Developer, hs(&[".composer/cache"]),
             "PHP Composer package cache"),
@@ -239,14 +271,19 @@ pub fn all_categories() -> Vec<Category> {
             "Crash memory dumps, only useful for debugging. Needs an administrator to remove"),
         // AI and virtual machines
         Category::new("docker-desktop-data", "Docker Desktop data", "container", AiVm,
-            hs(&["Library/Containers/com.docker.docker", "Library/Group Containers/group.com.docker"]),
-            "Docker VM disk, images and containers. Quit Docker first")
-            .review()
-            .trash_targets(),
+            hs(&[
+                "Library/Containers/com.docker.docker/Data",
+                "Library/Group Containers/group.com.docker",
+            ]),
+            "Docker build cache, logs and tasks. The VM disk itself (next row) is never removed here; quit Docker first")
+            .review(),
+        Category::new("docker-vm-disk", "Docker VM disk", "container", AiVm,
+            hs(&["Library/Containers/com.docker.docker/Data/vms"]),
+            "The VM disk holding your images and containers. Only `docker system prune` can shrink it safely; shown for size only")
+            .review(),
         Category::new("orbstack-data", "OrbStack, Lima and Colima data", "container", AiVm,
-            hs(&[".orbstack", ".colima", ".lima"]), "Container VM data of OrbStack, Colima and Lima")
-            .review()
-            .trash_targets(),
+            hs(&[".orbstack", ".colima", ".lima"]), "Container VM data of OrbStack, Colima and Lima. Quit the app first")
+            .review(),
         Category::new("lmstudio-models", "LM Studio models", "brain", AiVm, hs(&[".lmstudio", ".cache/lm-studio"]),
             "Downloaded local models. You can download them again")
             .review()
@@ -411,14 +448,7 @@ pub fn app_support_cache_category(support_dir: &Path) -> Option<Category> {
         if APP_SUPPORT_COVERED.contains(&name.as_str()) {
             continue;
         }
-        for sub in child_dirs(&app) {
-            if sub
-                .file_name()
-                .is_some_and(|n| APP_SUPPORT_CACHE_NAMES.iter().any(|c| n == *c))
-            {
-                paths.push(sub);
-            }
-        }
+        collect_app_caches(&app, 0, &mut paths);
     }
     (!paths.is_empty()).then(|| {
         Category::new(

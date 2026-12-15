@@ -93,7 +93,6 @@ fn main() {
     let s = settings();
     let opts = Options {
         include_hidden: s.scan_hidden_files,
-        max_depth: s.scan_depth(),
         to_trash: s.move_to_trash,
         excluded: s.excluded_paths.clone(),
         reserved: engine::reserved_paths(),
@@ -213,7 +212,7 @@ fn main() {
             println!("CAT\t{}\t{}\t{}", category.id, size, present::bytes(*size));
             for path in &category.paths {
                 println!("PATH\t{}\t{}", category.id, path.display());
-                let skip = index.descendant_exclusions(path, category.id);
+                let skip = index.owned_descendants(path, category.id);
                 for (item, removal) in engine::removal_items(category, path, &skip, &opts) {
                     let bytes = engine::item_bytes(&item, removal, &Cancel::new());
                     println!(

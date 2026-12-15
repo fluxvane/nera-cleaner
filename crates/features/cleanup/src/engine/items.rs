@@ -43,6 +43,11 @@ pub fn removal_items(
     if is_under_any(target, &opts.excluded) || safety::running_ide_owning(target).is_some() {
         return Vec::new();
     }
+    // A symlinked target resolves elsewhere: exclusions (and every safety
+    // rule, via `forms()` per item) must also hold for the resolved path.
+    if std::fs::canonicalize(target).is_ok_and(|r| is_under_any(&r, &opts.excluded)) {
+        return Vec::new();
+    }
     let removal = removal_for(category, opts.to_trash);
     if !meta.is_dir() {
         // Single-file target (e.g. state.vscdb.backup).
@@ -69,7 +74,9 @@ pub fn removal_items(
                 Vec::new()
             }
         }
-        // Children of the target (the folder itself stays).
+        // Children of the target (the folder itself stays). A child that
+        // merely CONTAINS another owner's path is expanded: the owned
+        // subpath stays skipped, its removable remainder is still counted.
         Mode::TrashTargets | Mode::Contents => {
             let emptying_trash = is_trash_dir(target);
             let mut out: Vec<(PathBuf, Removal)> = std::fs::read_dir(target)
@@ -82,7 +89,36 @@ pub fn removal_items(
                 .map(|p| (p, removal))
                 .collect();
             out.sort_by(|a, b| a.0.cmp(&b.0));
+            out.dedup_by(|a, b| a.0 == b.0);
             out
+        }
+    }
+}
+
+/// Items of `dir` for a Contents cleanup: every entry not under an owned
+/// or excluded path; an entry that only contains an owned path is expanded
+/// recursively so its remainder still counts (and can be cleaned).
+fn collect_contents(
+    dir: &Path,
+    owned: &[PathBuf],
+    opts: &Options,
+    emptying_trash: bool,
+    removal: Removal,
+    out: &mut Vec<(PathBuf, Removal)>,
+) {
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        if !emptying_trash && !opts.include_hidden && is_hidden(&entry) {
+            continue;
+        }
+        let path = entry.path();
+        if is_under_any(&path, &opts.excluded) || is_under_any(&path, owned) {
+            continue;
+        }
+        let partial = owned.iter().any(|o| o != &path && o.starts_with(&path));
+        if partial && entry.file_type().is_ok_and(|t| t.is_dir()) {
+            collect_contents(&path, owned, opts, emptying_trash, removal, out);
+        } else if safety::is_deletable(&path) {
+            out.push((path, removal));
         }
     }
 }

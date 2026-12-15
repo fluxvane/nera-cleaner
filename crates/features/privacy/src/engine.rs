@@ -223,20 +223,9 @@ struct Spec {
     engine: Engine,
 }
 
-/// Relative paths inside one Chromium profile folder, by kind.
-const CHROMIUM_CACHE: &[&str] = &[
-    "Cache",
-    "Code Cache",
-    "GPUCache",
-    "DawnCache",
-    "DawnGraphiteCache",
-    "DawnWebGPUCache",
-    "GrShaderCache",
-    "ShaderCache",
-    "Media Cache",
-    "Service Worker/CacheStorage",
-    "Service Worker/ScriptCache",
-];
+/// Relative paths inside one Chromium profile folder, by kind. The cache
+/// list is shared with the cleanup engine (`nera_core::paths`).
+const CHROMIUM_CACHE: &[&str] = nera_core::paths::CHROMIUM_CACHE_DIRS;
 const CHROMIUM_COOKIES: &[&str] = &[
     "Cookies",
     "Cookies-journal",

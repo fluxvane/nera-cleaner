@@ -33,7 +33,7 @@ pub const NOTIFY_DESC: &str = concat!(
 );
 pub const HIDDEN_DESC: &str =
     "Cleanup and Duplicates also look at files and folders whose names start with a dot.";
-pub const DEPTH_DESC: &str = "How many folder levels deep Cleanup size scans go (1 to 50).";
+pub const DEPTH_DESC: &str = "How many folder levels deep Space Lens sizing walks (1 to 50). Cleanup always measures whole items.";
 pub const LAUNCH_DESC: &str = "Run Smart Scan automatically when Nera Cleaner opens.";
 pub const EXCLUDED_DESC: &str =
     "Cleanup, Dev scan and Duplicates skip these folders and everything inside them.";

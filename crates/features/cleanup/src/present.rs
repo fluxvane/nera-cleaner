@@ -93,6 +93,7 @@ pub fn junk_caption(r: &ScanResults) -> String {
     if review > 0 {
         s.push_str(&format!(" · {} needs review", bytes(review)));
     }
+    s.push_str(" · shared space not counted");
     s
 }
 
@@ -251,8 +252,8 @@ pub fn empty_note(found: &[Scanned]) -> Option<String> {
     })
 }
 
-/// Note under the list for categories that do hold data, owned by the system,
-/// that Nera cannot remove without an administrator.
+/// Note under the list for categories that do hold data Nera cannot
+/// remove (system-owned, or only its own tool may touch it, like a VM disk).
 pub fn blocked_note(found: &[Scanned]) -> Option<String> {
     let blocked = engine::blocked_categories(found);
     (!blocked.is_empty()).then(|| {
@@ -265,7 +266,7 @@ pub fn blocked_note(found: &[Scanned]) -> Option<String> {
 }
 
 #[cfg(target_os = "macos")]
-const BLOCKED_PREFIX: &str = "Owned by the system, so Nera cannot remove it:";
+const BLOCKED_PREFIX: &str = "Nera cannot remove this (needs an administrator or its own tool):";
 #[cfg(windows)]
 const BLOCKED_PREFIX: &str = "Needs an administrator to remove, so it is not counted:";
 
@@ -481,7 +482,7 @@ mod tests {
         assert_eq!(t.value, "15.0 GB");
         assert_eq!(
             t.caption,
-            "2 categories · 3.00 GB safe to remove · 12.0 GB needs review"
+            "2 categories · 3.00 GB safe to remove · 12.0 GB needs review · shared space not counted"
         );
         assert_eq!(junk_tile(Some(&r), Phase::Scanning).value, "Scanning");
         assert_eq!(junk_tile(Some(&r), Phase::Cleaning).value, "Cleaning");
@@ -489,7 +490,7 @@ mod tests {
         let all_safe = results(vec![scanned("a", Group::Caches, 1_500_000, true)]);
         assert_eq!(
             junk_tile(Some(&all_safe), Phase::Idle).caption,
-            "1 category · 1.50 MB safe to remove"
+            "1 category · 1.50 MB safe to remove · shared space not counted"
         );
     }
 
@@ -597,7 +598,7 @@ mod tests {
         );
         assert_eq!(
             blocked_note(&found).unwrap(),
-            "Owned by the system, so Nera cannot remove it: logs (270 MB)."
+            "Nera cannot remove this (needs an administrator or its own tool): logs (270 MB)."
         );
     }
 }

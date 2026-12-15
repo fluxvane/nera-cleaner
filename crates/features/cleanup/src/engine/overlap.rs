@@ -31,24 +31,18 @@ impl PathIndex {
         Self { entries }
     }
 
-    /// Subtrees of `root` that hold paths owned by OTHER owners: the immediate
-    /// child of `root` on the way to each such path.
-    pub fn descendant_exclusions(&self, root: &Path, owner: &str) -> Vec<PathBuf> {
+    /// Exact paths of OTHER owners under `root` (not mapped to their
+    /// top-level child), so a broad category can remove the remainder of a
+    /// partially-owned child instead of skipping it whole.
+    pub fn owned_descendants(&self, root: &Path, owner: &str) -> Vec<PathBuf> {
         let root = standardize(root);
         let mut out: Vec<PathBuf> = Vec::new();
         for (id, path) in &self.entries {
             if *id == owner || *path == root {
                 continue;
             }
-            let Ok(rest) = path.strip_prefix(&root) else {
-                continue;
-            };
-            let Some(first) = rest.components().next() else {
-                continue;
-            };
-            let top = root.join(first.as_os_str());
-            if !out.contains(&top) {
-                out.push(top);
+            if path.starts_with(&root) && !out.contains(path) {
+                out.push(path.clone());
             }
         }
         out
@@ -128,27 +122,26 @@ mod tests {
     }
 
     #[test]
-    fn excludes_whole_immediate_child() {
+    fn owned_descendants_are_exact_paths() {
         let cats = vec![
             cat("user", &["/u/Library/Caches"]),
             cat("chrome", &["/u/Library/Caches/Google/Chrome"]),
             cat("jb", &["/u/Library/Caches/JetBrains/Rider/caches"]),
         ];
         let idx = PathIndex::build(&cats, &[PathBuf::from("/u/Library/Caches/me.own")]);
-        let ex = idx.descendant_exclusions(Path::new("/u/Library/Caches"), "user");
+        let owned = idx.owned_descendants(Path::new("/u/Library/Caches"), "user");
         assert_eq!(
-            ex,
+            owned,
             vec![
-                PathBuf::from("/u/Library/Caches/Google"),
-                PathBuf::from("/u/Library/Caches/JetBrains"),
+                PathBuf::from("/u/Library/Caches/Google/Chrome"),
+                PathBuf::from("/u/Library/Caches/JetBrains/Rider/caches"),
                 PathBuf::from("/u/Library/Caches/me.own"),
             ]
         );
         assert!(idx
-            .descendant_exclusions(Path::new("/u/Library/Caches/Google/Chrome"), "chrome")
+            .owned_descendants(Path::new("/u/Library/Caches/Google/Chrome"), "chrome")
             .is_empty());
     }
-
     #[test]
     fn orders_trash_then_deepest_first() {
         let mut trash = cat("trash", &[crate::engine::targets::TEST_TRASH]);

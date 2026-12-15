@@ -165,6 +165,15 @@ impl<'a> Sizer<'a> {
         }
     }
 
+    /// Count everything under `item` by allocated size, whatever unlink
+    /// rules say. For targets Nera refuses on policy grounds (a VM disk):
+    /// the bytes are really there, Nera just may not remove them.
+    pub fn add_occupied_item(&mut self, item: &Path) {
+        if let Ok(meta) = std::fs::symlink_metadata(item) {
+            self.add_occupied(item, &meta);
+        }
+    }
+
     /// Bytes freed by everything added so far.
     pub fn total(&self) -> u64 {
         let linked: u64 = self
@@ -243,6 +252,9 @@ impl<'a> Sizer<'a> {
                     return;
                 }
                 let Ok(m) = entry.metadata() else { continue };
+                if m.is_dir() && m.dev() != meta.dev() {
+                    continue; // mounted volume inside the item: not this item's bytes
+                }
                 self.bytes += m.blocks() * 512;
                 if m.is_dir() {
                     stack.push(entry.path());
@@ -287,6 +299,9 @@ impl<'a> Sizer<'a> {
                 }
                 let path = entry.path();
                 let Ok(meta) = entry.metadata() else { continue };
+                if meta.is_dir() && meta.dev() != root_meta.dev() {
+                    continue; // mounted volume inside the item: not this item's bytes
+                }
                 if meta.is_dir() {
                     if !self.blocked_mode {
                         self.bytes += meta.blocks() * 512;

@@ -105,7 +105,6 @@ fn options(cx: &App) -> Options {
     let s = state::settings(cx);
     Options {
         include_hidden: s.scan_hidden_files,
-        max_depth: s.scan_depth(),
         to_trash: s.move_to_trash,
         excluded: s.excluded_paths.clone(),
         reserved: engine::reserved_paths(),

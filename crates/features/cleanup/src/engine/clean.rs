@@ -231,7 +231,7 @@ pub fn clean(
             {
                 continue;
             }
-            let exclusions = index.descendant_exclusions(target, category.id);
+            let exclusions = index.owned_descendants(target, category.id);
             if exclusions.is_empty() {
                 whole_targets.push(standardize(target));
             }
@@ -413,7 +413,6 @@ mod tests {
     fn opts() -> Options {
         Options {
             include_hidden: false,
-            max_depth: 15,
             ..Default::default()
         }
     }
@@ -571,7 +570,6 @@ mod tests {
         let cats = vec![cat("user", vec![root.join("Caches")])];
         let shallow = Options {
             include_hidden: false,
-            max_depth: 2,
             ..Default::default()
         };
         let scanned = scan(cats.clone(), &shallow, &Cancel::new(), |_| {}).total();

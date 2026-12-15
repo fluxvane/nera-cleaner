@@ -3,9 +3,11 @@
 use super::items::removal_items;
 use super::overlap::PathIndex;
 use super::size::{item_bytes, Removal, Sizer};
-use super::targets::Category;
+use super::targets::{Category, Mode};
 use super::Progress;
 use nera_core::fs_util::Cancel;
+use nera_core::paths::is_under_any;
+use nera_core::safety;
 use rayon::prelude::*;
 #[cfg(unix)]
 use std::os::unix::fs::MetadataExt;
@@ -19,9 +21,6 @@ pub struct Options {
     /// Also remove dotfiles directly inside a target (never inside the Trash,
     /// which is always emptied completely).
     pub include_hidden: bool,
-    /// Unused by category sizing: a cleanup removes whole items at any depth,
-    /// so the size always counts everything inside them.
-    pub max_depth: usize,
     /// "Move to Trash" preference: decides how ordinary cache contents are removed.
     pub to_trash: bool,
     /// Folders the user never wants touched (Settings).
@@ -153,7 +152,7 @@ fn size_category(
             denied.push(path.clone());
             continue;
         }
-        let skip = index.descendant_exclusions(path, category.id);
+        let skip = index.owned_descendants(path, category.id);
         items.extend(removal_items(category, path, &skip, opts));
     }
     // Items are independent, so big categories (many cache folders) use every core.
@@ -176,14 +175,46 @@ fn size_category(
     denied.extend(sizer.denied.iter().cloned());
     let size = sizer.total();
     let blocked = if size == 0 && !cancel.is_cancelled() {
-        items
-            .par_iter()
-            .map(|(item, removal)| {
-                let mut sizer = Sizer::blocked(cancel);
-                sizer.add_item(item, *removal);
-                sizer.total()
-            })
-            .sum()
+        // Fallback only when safety (not user exclusions, not a mode that
+        // matched nothing) filtered every item out: then a target holds
+        // bytes Nera refuses to touch, which the blocked note must show.
+        let policy_refused = category.mode == Mode::Contents
+            && category.paths.iter().any(|path| {
+                let owned = index.owned_descendants(path, category.id);
+                std::fs::read_dir(path)
+                    .into_iter()
+                    .flatten()
+                    .flatten()
+                    .any(|e| {
+                        let child = e.path();
+                        !is_under_any(&child, &opts.excluded)
+                            && !is_under_any(&child, &owned)
+                            && !safety::is_deletable(&child)
+                    })
+            });
+        if items.is_empty() && policy_refused {
+            // Every item was filtered out before sizing (e.g. a VM disk
+            // `is_deletable` refuses whole): measure the targets themselves
+            // so their size is still reported as not removable.
+            category
+                .paths
+                .par_iter()
+                .map(|path| {
+                    let mut sizer = Sizer::blocked(cancel);
+                    sizer.add_occupied_item(path);
+                    sizer.total()
+                })
+                .sum()
+        } else {
+            items
+                .par_iter()
+                .map(|(item, removal)| {
+                    let mut sizer = Sizer::blocked(cancel);
+                    sizer.add_item(item, *removal);
+                    sizer.total()
+                })
+                .sum()
+        }
     } else {
         0
     };
@@ -307,7 +338,6 @@ mod tests {
         ];
         let opts = Options {
             include_hidden: false,
-            max_depth: 15,
             ..Default::default()
         };
         let out = scan(cats, &opts, &Cancel::new(), |_| {});
@@ -323,14 +353,14 @@ mod tests {
             .find(|c| c.category.id == "chrome")
             .unwrap()
             .size;
-        // User skips the whole Google folder (and hidden files).
-        assert!((100_000..150_000).contains(&user), "{user}");
+        // User skips the owned Chrome path (and hidden files) but still
+        // counts the Google remainder (Other) next to it.
+        assert!((150_000..200_000).contains(&user), "{user}");
         assert!((200_000..250_000).contains(&chrome), "{chrome}");
         assert!(!out.cancelled);
 
         let with_hidden = Options {
             include_hidden: true,
-            max_depth: 15,
             ..Default::default()
         };
         let out = scan(
@@ -349,7 +379,6 @@ mod tests {
         write(&root.join("Caches/keep/a"), 100_000);
         write(&root.join("Caches/skip/deep/b"), 100_000);
         let opts = Options {
-            max_depth: 15,
             excluded: vec![root.join("Caches/skip/deep")],
             ..Default::default()
         };

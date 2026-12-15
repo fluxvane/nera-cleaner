@@ -5,6 +5,24 @@ use std::path::{Path, PathBuf};
 /// Bundle identifier of the app; used for its own cache/support folders.
 pub const BUNDLE_ID: &str = "com.nextera.neracleaner";
 
+/// Chromium-family cache subfolders inside one profile folder, shared by the
+/// privacy and cleanup engines so both draw the same cache-vs-data line.
+/// Website data (`Local Storage`, `IndexedDB`, `Session Storage`, `databases`,
+/// `Service Worker/Database`) is deliberately NOT here: it is user data.
+pub const CHROMIUM_CACHE_DIRS: &[&str] = &[
+    "Cache",
+    "Code Cache",
+    "GPUCache",
+    "DawnCache",
+    "DawnGraphiteCache",
+    "DawnWebGPUCache",
+    "GrShaderCache",
+    "ShaderCache",
+    "Media Cache",
+    "Service Worker/CacheStorage",
+    "Service Worker/ScriptCache",
+];
+
 /// The user's home folder (`$HOME` on macOS, `%USERPROFILE%` on Windows).
 pub fn home() -> PathBuf {
     crate::sys::home()

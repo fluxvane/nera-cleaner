@@ -104,7 +104,11 @@ fn is_system_location(p: &Path, home: &Path) -> bool {
 }
 
 /// Container VM disks: only `docker system prune` / OrbStack may touch
-/// them, so neither the disk nor a folder holding it may go to the Trash.
+/// the disk itself, so the disk, the folder subtree holding it (`vms`), and
+/// any ancestor of the VM home stay protected. The VM home's other
+/// piecemeal state (`buildstore`, `log`, `tasks`, …) does NOT hold a disk
+/// and stays trashable — the running-app guard in [`is_live_app_state`]
+/// refuses it while the VM manager is up.
 #[cfg(target_os = "macos")]
 fn holds_vm_disk(p: &Path, home: &Path) -> bool {
     let vm_homes = [
@@ -304,9 +308,47 @@ pub fn is_live_app_state(path: &Path) -> bool {
     let Some(found) = ide_system_dir_containing(&p) else {
         return false;
     };
+    if let Ok(mut guard) = cache.lock() {
+        *guard = (running, Instant::now());
+    }
+    running
+}
+
+/// Paths under a container VM home (Docker Desktop, OrbStack, Colima, Lima).
+fn is_vm_home_path(p: &Path) -> bool {
+    let h = standardize(home());
+    [
+        "Library/Containers/com.docker.docker",
+        ".docker",
+        ".orbstack",
+        ".colima",
+        ".lima",
+    ]
+    .iter()
+    .any(|rel| {
+        let v = h.join(rel);
+        p == v || p.starts_with(&v)
+    })
+}
+
+/// Caches of software that is (or may be) running and breaks when they vanish.
+pub fn is_live_app_state(path: &Path) -> bool {
+    let p = standardize(path);
+    if is_own_state(&p, &standardize(home())) {
+        return true;
+    }
+    if is_vm_home_path(&p) && vm_manager_running() {
+        return true;
+    }
+    for family in ide_families() {
+        if same(&p, &family.caches_root) || same(&p, &family.logs_root) {
+            return true;
+        }
+    }
+    let Some(found) = ide_system_dir_containing(&p) else {
+        return false;
+    };
     if !found.family.owns_name(&found.name) {
-        // JetBrains/Toolbox, JetBrains/Daemon: live sockets and downloads.
-        // Under Caches/Google only AndroidStudio* is IDE state (Chrome is a cache).
         return found.family.name_prefixes.is_empty();
     }
     is_ide_running(&found.system_dir)
@@ -571,9 +613,10 @@ mod tests {
         ] {
             assert!(!is_trashable(&h.join(rel)), "{rel}");
         }
-        assert!(is_trashable(&h.join(
-            "Library/Containers/com.docker.docker/Data/log/host/x.log"
-        )));
+        // Piecemeal Docker state is trashable only while the VM manager
+        // is not running; the live-state guard must flip the answer.
+        let log = h.join("Library/Containers/com.docker.docker/Data/log/host/x.log");
+        assert_eq!(is_trashable(&log), !vm_manager_running());
     }
 
     #[cfg(target_os = "macos")]
