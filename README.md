@@ -10,6 +10,9 @@ A native cleaner and system monitor for macOS and Windows, written in Rust with
 
 ![Nera Cleaner dashboard](docs/screenshot.png)
 
+Product page: [fluxvane.com/en/nera-cleaner](https://fluxvane.com/en/nera-cleaner/). Also from Fluxvane:
+[Agent Kanban](https://fluxvane.com/en/agent-kanban/), a task board for AI coding agents.
+
 Every number the app shows is checked against an independent source on that platform (macOS: Finder, Activity
 Monitor, `pmset`, `system_profiler`, `du`, `launchctl`; Windows: File Explorer, Task Manager, Settings, the
 registry). Values the system offers no way to verify are labelled as such or left out instead of being shown as
